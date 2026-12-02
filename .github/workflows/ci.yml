@@ -1,0 +1,48 @@
+name: Test, package and release Nanchuk Skill
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check Python syntax
+        run: python -m compileall -q scripts tests
+      - name: Run dependency-free smoke tests
+        run: python -m unittest discover -s tests -v
+      - name: Package Claude skill upload ZIP
+        run: python scripts/package_release.py
+      - name: Archive skill release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: nanchuk-skill
+          path: dist/skill.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated release ZIP
+        uses: actions/download-artifact@v4
+        with:
+          name: nanchuk-skill
+          path: dist
+      - name: Publish public GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/skill.zip --title "nanchuk-skill $GITHUB_REF_NAME" --generate-notes --verify-tag

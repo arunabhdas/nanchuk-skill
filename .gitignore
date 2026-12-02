@@ -1,0 +1,19 @@
+# Local Python environment and generated files
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Temporary release artifacts (recreated by scripts/package_release.py)
+dist/
+
+# Local editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Generated projects are intentionally stored outside the skill repository.

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Code-drawn history cartoon</title>
+<style>
+  :root { color-scheme: dark; font-family: ui-sans-serif, system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #0e121b; color: #f8f8f8; }
+  body { display:flex; flex-direction:column; align-items:center; padding: 16px 8px; overflow-x:hidden; }
+  #heading { text-align:center; font-size:18px; margin:0 0 12px; font-weight:800; }
+  #wrap { position:relative; overflow:hidden; border-radius:10px; box-shadow:0 12px 55px #0009; }
+  #stage { position:absolute; width:1080px; height:1920px; transform-origin:0 0; background:#161A23; overflow:hidden; isolation:isolate; }
+  #art, #art > svg { position:absolute; width:1080px; height:1920px; top:0; left:0; }
+  #art > svg { transform-origin: center center; overflow:hidden; }
+  #caption { position:absolute; left:68px; right:68px; bottom:262px; min-height:115px; display:flex; align-items:center; justify-content:center; text-align:center;
+    font-family: Impact, 'Arial Black', ui-sans-serif, system-ui, sans-serif; font-weight:1000; font-size:86px; line-height:1.02; letter-spacing:1.5px;
+    color:#F4C543; -webkit-text-stroke: 5px #14161C; paint-order:stroke fill; text-shadow:0 7px 0 #14161C, 0 13px 22px #0007;
+    overflow-wrap:normal; word-break:normal; text-transform:uppercase; pointer-events:none; }
+  #countdown { display:none; position:absolute; inset:0; place-items:center; background:#0008; color:white; font-size:400px; font-weight:900; text-shadow: 0 12px 30px #000b; }
+  #controls { display:flex; flex-direction:column; width:min(94vw,440px); gap:9px; padding:14px 0 25px; }
+  #controls button { background:#F4C543; color:#161A23; font:800 18px ui-sans-serif,system-ui,sans-serif; border:0; padding:14px; border-radius:10px; cursor:pointer; }
+  #controls label { color:#c0c8d5; font-size:12px; display:flex; justify-content:space-between; }
+  #scrub { width:100%; accent-color:#F4C543; }
+  .hint { color:#9eaabb; font-size:12px; text-align:center; }
+  body.playing #controls, body.playing #heading { display:none; }
+  body.export { display:block; width:100vw; height:100vh; padding:0; overflow:hidden; }
+  body.export #wrap { border-radius:0; box-shadow:none; overflow:hidden; }
+  body.export #heading, body.export #controls { display:none; }
+</style>
+</head>
+<body>
+  <h1 id="heading"></h1>
+  <div id="wrap"><div id="stage"><div id="art"></div><div id="caption"></div><div id="countdown">3</div></div></div>
+  <div id="controls">
+    <button id="play">▶ Play once · 3-second countdown</button>
+    <label><span>Inspect the storyboard</span><span id="time-label">0.0s</span></label>
+    <input id="scrub" type="range" min="0" max="60" step="0.0833333333" value="0" />
+    <div class="hint">12 hand-drawn frames/sec · press R to restart after playback</div>
+  </div>
+  <script id="movie-data" type="application/json">__MOVIE_DATA__</script>
+  <script>
+  (() => {
+    'use strict';
+    const movie = JSON.parse(document.querySelector('#movie-data').textContent);
+    const total = movie.project.duration_seconds;
+    const shots = movie.shots;
+    const art = document.getElementById('art');
+    const cap = document.getElementById('caption');
+    const stage = document.getElementById('stage');
+    const wrap = document.getElementById('wrap');
+    const scrub = document.getElementById('scrub');
+    const timeLabel = document.getElementById('time-label');
+    const countdown = document.getElementById('countdown');
+    const starts = [];
+    let acc = 0;
+    for (const shot of shots) { starts.push(acc); acc += shot.duration; }
+    document.title = movie.project.title + ' | Nanchuk Skill';
+    document.getElementById('heading').textContent = movie.project.title;
+    scrub.max = String(total);
+    let currentIndex = -1;
+    let rootSvg = null;
+    let motionElement = null;
+    let audioCtx = null;
+    let playing = false;
+    const clamp01 = x => Math.min(1, Math.max(0, x));
+
+    function scaleToFit() {
+      if (document.body.classList.contains('export')) return;
+      const width = Math.min(window.innerWidth - 16, 600);
+      const height = Math.max(280, window.innerHeight - 205);
+      const s = Math.min(width / 1080, height / 1920);
+      wrap.style.width = `${1080 * s}px`;
+      wrap.style.height = `${1920 * s}px`;
+      stage.style.transform = `scale(${s})`;
+    }
+    window.addEventListener('resize', scaleToFit);
+
+    function onCutSound() {
+      if (!playing) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const at = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(110, at);
+        osc.frequency.exponentialRampToValueAtTime(55, at + 0.16);
+        gain.gain.setValueAtTime(0.045, at);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.17);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(at); osc.stop(at + 0.18);
+      } catch (_) { /* Browser lacks audio permission; video output still has PCM percussion. */ }
+    }
+
+    function cameraTransform(camera, progress) {
+      const p = clamp01(progress);
+      switch (camera) {
+        case 'push-in': return `scale(${1.03 + 0.065*p})`;
+        case 'pull-out': return `scale(${1.115 - 0.075*p})`;
+        case 'pan-left': return `translate(${-40*p}px,0px) scale(1.06)`;
+        case 'pan-right': return `translate(${40*p}px,0px) scale(1.06)`;
+        case 'tilt-up': return `translate(0px,${-45*p}px) scale(1.07)`;
+        case 'tilt-down': return `translate(0px,${45*p}px) scale(1.07)`;
+        default: return 'scale(1)';
+      }
+    }
+
+    function elementTransform(motion, seconds, progress) {
+      const a = Number(motion?.amount || 0);
+      const p = clamp01(progress);
+      const wave = Math.sin(seconds * Math.PI * 2 * 1.3);
+      switch (motion?.type) {
+        case 'bob': return `translate(0 ${a*wave})`;
+        case 'float': return `translate(${a*Math.sin(seconds*2)} ${a*Math.cos(seconds*3)})`;
+        case 'sway': return `rotate(${a * Math.sin(seconds*3.3)})`;
+        case 'shake': return `translate(${a*0.4*Math.sin(seconds*21)} ${a*0.25*Math.cos(seconds*27)})`;
+        case 'slide-left': return `translate(${-a*p} 0)`;
+        case 'slide-right': return `translate(${a*p} 0)`;
+        case 'rise': return `translate(0 ${a*(1-p)})`;
+        case 'pulse': return `scale(${1 + 0.007*a*Math.sin(seconds*5)})`;
+        case 'blink': return `scale(1 ${Math.sin(seconds*4*Math.PI)>0.94 ? 0.07 : 1})`;
+        default: return '';
+      }
+    }
+
+    function findShot(t) {
+      for (let i=shots.length-1; i>=0; i--) if (t >= starts[i]) return i;
+      return 0;
+    }
+    function renderAt(seconds) {
+      const t = Math.min(total - (1/10000), Math.max(0, Number(seconds) || 0));
+      const index = findShot(t);
+      const shot = shots[index];
+      if (currentIndex !== index) {
+        art.innerHTML = shot.svg; // validated, locally authored SVG markup only
+        rootSvg = art.querySelector('svg');
+        motionElement = rootSvg?.querySelector(`[id="${CSS.escape(shot.motion?.element_id || '')}"]`) || null;
+        if (motionElement) motionElement.dataset.initialTransform = motionElement.getAttribute('transform') || '';
+        currentIndex = index;
+        onCutSound();
+      }
+      // Quantize animation poses to 12 fps, even if browser requests 60 Hz frames.
+      const localSeconds = Math.max(0, Math.floor((t - starts[index]) * movie.project.draw_fps + 1e-7) / movie.project.draw_fps);
+      const p = clamp01(localSeconds / shot.duration);
+      if (rootSvg) rootSvg.style.transform = cameraTransform(shot.camera, p);
+      if (motionElement) {
+        const base = motionElement.dataset.initialTransform || '';
+        motionElement.setAttribute('transform', (base + ' ' + elementTransform(shot.motion, localSeconds, p)).trim());
+      }
+      let caption = '';
+      for (const cue of shot.caption_cues || []) if (localSeconds >= cue.at) caption = cue.text;
+      cap.textContent = caption;
+      scrub.value = String(t);
+      timeLabel.textContent = `${t.toFixed(1)}s / ${total}s`;
+    }
+
+    function setExportMode(scale=1) {
+      document.body.classList.add('export');
+      const s = Number(scale) || 1;
+      document.documentElement.style.width = `${1080*s}px`;
+      document.documentElement.style.height = `${1920*s}px`;
+      wrap.style.width = `${1080*s}px`;
+      wrap.style.height = `${1920*s}px`;
+      stage.style.transform = `scale(${s})`;
+      countdown.style.display = 'none';
+      playing = false;
+      renderAt(0);
+    }
+    window.renderAt = renderAt;
+    window.setExportMode = setExportMode;
+    window.movieInfo = {duration:total, shots:shots.length, width:1080, height:1920};
+    document.getElementById('play').addEventListener('click', () => {
+      if (playing) return;
+      playing = true;
+      document.body.classList.add('playing');
+      countdown.style.display = 'grid';
+      let remaining = 3;
+      countdown.textContent = String(remaining);
+      const timer = window.setInterval(() => {
+        remaining -= 1;
+        if (remaining > 0) {countdown.textContent = String(remaining); return;}
+        window.clearInterval(timer);
+        countdown.style.display = 'none';
+        currentIndex = -1;
+        let start = 0;
+        const step = stamp => {
+          if (!start) start = stamp;
+          const elapsed = (stamp - start) / 1000;
+          renderAt(Math.min(total - 0.0001, elapsed));
+          if (elapsed < total) requestAnimationFrame(step);
+          else playing = false;
+        };
+        requestAnimationFrame(step);
+      }, 1000);
+    });
+    scrub.addEventListener('input', () => { if (!playing) renderAt(parseFloat(scrub.value)); });
+    document.addEventListener('keydown', event => {
+      if (event.key.toLowerCase() === 'r' && !playing) {
+        document.body.classList.remove('playing');
+        currentIndex = -1;
+        renderAt(0);
+      }
+    });
+    scaleToFit();
+    renderAt(0);
+  })();
+  </script>
+</body>
+</html>
