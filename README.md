@@ -23,6 +23,28 @@ Designed for **Claude Code**. The skill follows the portable `SKILL.md` format, 
 - **Original artwork:** SVG shapes authored by code; no external image files, copied cartoon characters, or stock art.
 - **Reproducible:** keep the manifests, SVG source, scripts, preview, storyboard and MP4 for each project.
 
+
+## Download
+
+**[Download Nanchuk Skill — Latest Release](https://github.com/arunabhdas/nanchuk-skill/releases/latest/download/nanchuk-skill.zip)**
+
+### Install in Claude Code
+
+```bash
+curl -fL -o skill.zip \
+  https://github.com/arunabhdas/nanchuk-skill/releases/latest/download/nanchuk-skill.zip
+
+mkdir -p ~/.claude/skills
+unzip skill.zip -d ~/.claude/skills
+
+bash ~/.claude/skills/nanchuk-skill/scripts/setup_runtime.sh
+```
+
+Restart Claude Code and run:
+
+`/nanchuk-skill`
+
+
 ## Quick start: install for Claude Code (macOS or Linux)
 
 **Requirements:** Claude Code, Git, Python 3.10+ (3.11+ recommended), FFmpeg (including ffprobe), and enough disk space for a Chromium download and rendered videos. macOS users can install prerequisites with `brew install python ffmpeg`. Ubuntu/Debian users can use `sudo apt-get install python3 python3-venv python3-pip ffmpeg git`.
